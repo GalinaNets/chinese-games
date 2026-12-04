@@ -1192,9 +1192,13 @@ function compareStroke(actual,expected){
 function closeStroke(points,reference,index,guided){
  const actual=sampleStroke(points);
  const expected=reference[index];
- if(!actual||actual.length<expected.length*.45||actual.length>expected.length*1.65)return false;
+ const simple=expected.length<330;
+ const minLength=simple ? .28 : .42, maxLength=simple ? 2.15 : 1.75;
+ if(!actual||actual.length<expected.length*minLength||actual.length>expected.length*maxLength)return false;
  const match=compareStroke(actual,expected);
- const tolerance=Math.min(guided?105:90,34+expected.length*.26);
+ const tolerance=simple
+  ?Math.min(guided?138:118,54+expected.length*.30)
+  :Math.min(guided?112:96,40+expected.length*.27);
  if(match.average>tolerance||Math.max(match.start,match.end)>tolerance*1.55)return false;
  for(let i=0;i<reference.length;i++){
   if(i===index)continue;
@@ -1348,7 +1352,14 @@ function writing(root,w){
   }
   const guide=makeStrokeGuide(slot,c);
   const reference=medians[c].map(sampleStroke);
-  let strokeIndex=0, ready=false;
+  let strokeIndex=0, ready=false, misses=0;
+  const rescue=button('Засчитать и продолжить',()=>{
+   if(rescue.hidden||complete.has(i))return;
+   if(!guided)recordWritingHint(w,inDict);
+   showAcceptedStroke(strokeIndex);
+   active.skipQuizStroke();
+  });
+  rescue.hidden=true;
   const clearStroke=captureStrokes(slot,()=>ready&&!complete.has(i),points=>{
    if(!isActive()||points.length<2)return;
    if(closeStroke(points,reference,strokeIndex,guided)){
@@ -1356,10 +1367,16 @@ function writing(root,w){
     active.skipQuizStroke();
     return;
    }
+   misses++;
    const r=rec(w);
    if(inDict)dictRun.mistakes++;
-   if(guided)guide.show(strokeIndex);
-   feedback.textContent=guided?'Попробуй ещё раз: начни с оранжевой точки.':'Черта не принята. Можно нажать «Подсказать черту».';
+   guide.show(strokeIndex);
+   if(misses>=2){
+    rescue.hidden=false;
+    feedback.textContent='Черта не принята. Можно попробовать ещё раз или нажать «Засчитать и продолжить».';
+   }else{
+    feedback.textContent='Попробуй ещё раз: начни с оранжевой точки и веди по выделенной черте.';
+   }
    setSign(c,{errors:(signRec(c).errors||0)+1},false);
    put(w,{...r,errors:(r.errors||0)+1});
   });
@@ -1375,7 +1392,7 @@ function writing(root,w){
   const restart=async()=>{
    ready=false;clearStroke();
    complete.delete(i);refresh();feedback.textContent=info;
-   strokeIndex=0;strokeHint.disabled=false;
+   strokeIndex=0;misses=0;strokeHint.disabled=false;rescue.hidden=true;
    if(guided)guide.show(strokeIndex);else guide.hide();
    await active.quiz({
     showHintAfterMisses:false,highlightOnComplete:guided,
@@ -1389,11 +1406,12 @@ function writing(root,w){
   };
   function showAcceptedStroke(strokeNumber){
    strokeIndex=strokeNumber+1;
+   misses=0;rescue.hidden=true;
    guide.hide();
    if(guided)guide.show(strokeIndex);
    feedback.textContent='Черт принято: '+strokeIndex+' из '+strokes[c].length;
   }
-  actions.prepend(strokeHint,button('Начать заново',restart));
+  actions.prepend(strokeHint,rescue,button('Начать заново',restart));
   if(!complete.has(i))restart();else guide.hide();
  });
  if(model)controls.append(button('Все черты',async()=>{
